@@ -46,7 +46,8 @@ body {
 
 /* --- Profile Summary Section (Top Card) --- */
 .profile-container {
-    max-width: 1200px;
+    width: min(calc(100% - 2rem), 75rem);
+    max-width: 75rem;
     margin: 0 auto;
 }
 
@@ -63,10 +64,10 @@ body {
 
 .profile-pic-container {
    position: relative;
-    width: 150px;
-    height: 150px;
+    width: clamp(7rem, 18vw, 9.375rem);
+    height: clamp(7rem, 18vw, 9.375rem);
     flex-shrink: 0; /* ADD THIS LINE to prevent shrinking */
-    margin-right: 30px; /* Space between picture and text */
+    margin-right: clamp(1rem, 4vw, 1.875rem);
     cursor: pointer;
     border-radius: 50%; 
     overflow: hidden;   
@@ -158,6 +159,7 @@ body {
 /* --- Tab Navigation --- */
 .profile-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     margin-bottom: 25px;
     border-bottom: 1px solid var(--border-light);
@@ -184,7 +186,7 @@ body {
 /* --- Forms & Edit Panels --- */
 .detail-card, .left-edit-panel {
     background: var(--card-light);
-    padding: 30px;
+    padding: clamp(1rem, 3vw, 1.875rem);
     border-radius: 12px;
     box-shadow: var(--shadow-lift);
 }
@@ -291,7 +293,7 @@ legend {
 }
 #mentor-search {
     flex: 2; /* Takes up 2/3 of the space */
-    margin-top: 40px; /* Removes default margins that might be pushing it */
+    margin-top: 0;
     padding: 12px 15px;
     border: 1px solid var(--border-light);
     border-radius: 8px;
@@ -302,7 +304,7 @@ legend {
 /* Specific styling for the Dropdown */
 #mentor-filter {
     flex: 2; /* Takes up 1/3 of the space */
-    margin-top: 40px;
+    margin-top: 0;
     padding: 12px 15px;
     background-color: white;
     border: 1px solid var(--border-light);
@@ -319,7 +321,7 @@ legend {
 /* Container Grid */
 #mentor-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.75rem), 1fr));
     gap: 25px;
     padding: 20px 0;
 }
@@ -534,6 +536,7 @@ legend {
 /* Individual Card Styling */
 .session-card {
     display: flex;
+    min-width: 0;
     align-items: center;
     background: #fff;
     border-radius: 12px;
@@ -579,6 +582,7 @@ legend {
 /* Details Section (Center) */
 .session-details {
     flex-grow: 1;
+    min-width: 0;
 }
 
 .session-details h4 {
@@ -740,10 +744,16 @@ legend {
 }
 
 /* Responsive */
-@media (max-width: 768px) {
-    .profile-summary-section { flex-direction: column; text-align: center; }
-    .profile-pic { margin: 0 0 15px 0; }
-    .profile-progress { margin: 20px 0 0 0; }
+@media (max-width: 49rem) {
+    .dashboard-content { padding-top: 5.25rem; }
+    .profile-summary-section {
+        flex-direction: column;
+        text-align: center;
+        gap: 1rem;
+        padding: clamp(1rem, 4vw, 1.875rem);
+    }
+    .profile-pic-container { margin: 0; }
+    .profile-progress { margin: 0; }
     .mentor-search-controls { flex-direction: column; }
     .mentor-search-controls {
         flex-direction: column; /* Stacks search and filter on small screens */
@@ -753,6 +763,47 @@ legend {
     #mentor-search, #mentor-filter {
         width: 100%; /* Ensures they take full width on mobile */
         flex: none;
+    }
+
+    .session-card {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    .session-date {
+        margin-right: 0;
+    }
+
+    .session-actions {
+        min-width: 0;
+        margin-left: auto;
+    }
+}
+
+@media (max-width: 36rem) {
+    .profile-tabs {
+        gap: 0.25rem;
+    }
+
+    .tab-link {
+        flex: 1 1 auto;
+        padding: 0.65rem 0.75rem;
+        font-size: 0.875rem;
+    }
+
+    .tab-panel,
+    #activity-log {
+        padding: 1rem;
+    }
+
+    .session-card {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .session-actions {
+        margin-left: 0;
+        text-align: left;
     }
 }
 

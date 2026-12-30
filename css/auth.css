@@ -1,17 +1,18 @@
 .auth-wrapper {
     min-height: 100vh;
+    min-height: 100svh;
     display: flex;
     align-items: center;
     justify-content: center;
     background-color: var(--background-light);
-    padding: 20px;
+    padding: clamp(1rem, 4vw, 2rem);
 }
 
 .auth-card {
     background: white;
     width: 100%;
     max-width: 420px;
-    padding: 40px;
+    padding: clamp(1.25rem, 5vw, 2.5rem);
     border-radius: 12px;
     box-shadow: var(--shadow-lift);
 }

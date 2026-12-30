@@ -22,12 +22,12 @@ body {
 }
 
 .payment-container {
-    max-width: 1200px;
-    margin: 80px auto 40px;
-    padding: 0 20px;
+    width: min(calc(100% - 2rem), 75rem);
+    max-width: 75rem;
+    margin: 5.5rem auto 2.5rem;
     display: grid;
     grid-template-columns: 1fr 1.2fr;
-    gap: 30px;
+    gap: clamp(1rem, 3vw, 1.875rem);
 }
 
 /* Booking Summary Card */
@@ -42,6 +42,7 @@ body {
     border-radius: 12px;
     padding: 30px;
     box-shadow: var(--shadow-lift);
+    min-width: 0;
 }
 
 .summary-card h2 {
@@ -115,6 +116,7 @@ body {
     justify-content: space-between;
     align-items: center;
     margin-bottom: 15px;
+    gap: 0.5rem;
 }
 
 .detail-row:last-child {
@@ -124,6 +126,7 @@ body {
 .detail-label {
     color: var(--text-muted);
     font-size: 0.95em;
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -529,6 +532,7 @@ body {
     border-radius: 12px;
     text-align: center;
     max-width: 500px;
+    width: min(calc(100% - 2rem), 31.25rem);
     box-shadow: var(--shadow-lift);
 }
 
@@ -609,8 +613,7 @@ body {
 
 @media (max-width: 768px) {
     .payment-container {
-        margin-top: 70px;
-        padding: 0 15px;
+        margin-top: 5.25rem;
     }
 
     .summary-card,
