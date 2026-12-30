@@ -1,5 +1,5 @@
 window.APP_CONFIG = Object.freeze({
-  apiBaseUrl: "https://sb-deploy-sccx-1yk9yt6qh-skill-bridge-frontend.vercel.app/",
+  apiBaseUrl: "https://sb-deploy-backend.onrender.com",
 });
 
 const apiOrigin = new URL(
