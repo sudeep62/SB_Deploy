@@ -21,7 +21,7 @@ window.showToast = function showToast(msg) {
 window.payNow = async function (bookingId, amount) {
     try {
         // 1. Create order from backend
-        const res = await fetch("/api/payments/razorpay/order", {
+        const res = await apiFetch("/api/payments/razorpay/order", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -49,7 +49,7 @@ window.payNow = async function (bookingId, amount) {
 
             handler: async function (response) {
                 // 3. Verify payment
-                const verifyRes = await fetch(
+                const verifyRes = await apiFetch(
                     "/api/payments/razorpay/verify",
                     {
                         method: "POST",
@@ -110,7 +110,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function loadPaymentPage(bookingId) {
         try {
-            const res = await fetch(`/api/bookings/${bookingId}`, {
+            const res = await apiFetch(`/api/bookings/${bookingId}`, {
                 headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
             });
             const booking = await res.json();

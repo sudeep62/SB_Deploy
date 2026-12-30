@@ -7,7 +7,7 @@ if (!token || !currentUser) {
 
 // Socket.io initialization
 // Socket.io initialization
-const socket = window.socket || io({ auth: { token } });
+const socket = window.socket || window.createAppSocket({ auth: { token } });
 if (!window.socket) {
   window.socket = socket;
   socket.emit("joinChat");
@@ -109,7 +109,7 @@ function markConversationRead(contactId) {
 ================================= */
 async function loadContacts() {
   try {
-    const response = await fetch("/api/chat/contacts", {
+    const response = await apiFetch("/api/chat/contacts", {
       headers: { Authorization: `Bearer ${token}` },
     });
 
@@ -190,7 +190,7 @@ async function loadContacts() {
 ================================= */
 async function markAllAsSeenOnServer(contactId) {
   try {
-    const response = await fetch("/api/chat/mark-all-seen", {
+    const response = await apiFetch("/api/chat/mark-all-seen", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -245,7 +245,7 @@ function selectContact(contactId) {
     callBtn.href = "#";
     callBtn.onclick = async (event) => {
       event.preventDefault();
-      const response = await fetch(`/api/bookings/active-between/${contactId}`, {
+      const response = await apiFetch(`/api/bookings/active-between/${contactId}`, {
       headers: { Authorization: `Bearer ${token}` }
       });
       const data = response.ok ? await response.json() : {};
@@ -263,7 +263,7 @@ async function loadChatHistory(contactId) {
     '<p style="text-align:center; padding: 20px; color: #888;">Loading messages...</p>';
 
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `/api/chat/history/${contactId}`,
       {
         headers: { Authorization: `Bearer ${token}` },
@@ -408,7 +408,7 @@ chatForm.addEventListener("submit", async (e) => {
   };
 
   try {
-    const response = await fetch("/api/chat/send", {
+    const response = await apiFetch("/api/chat/send", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -456,7 +456,7 @@ fileInput.addEventListener("change", (e) => {
     };
 
     try {
-      const response = await fetch("/api/chat/send", {
+      const response = await apiFetch("/api/chat/send", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

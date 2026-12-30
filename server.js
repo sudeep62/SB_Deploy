@@ -24,8 +24,11 @@ if (fs.existsSync(envFile)) {
   });
 }
 
-// Keep credentials out of source control.  Set these in the process environment
-// (see .env.example) before deploying.
+const isProduction = process.env.NODE_ENV === "production";
+if (isProduction && !process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET must be set in production.");
+}
+
 const JWT_SECRET = process.env.JWT_SECRET || "development-only-change-me";
 
 const transporter = nodemailer.createTransport({
@@ -41,21 +44,35 @@ const razorpayInstance = new Razorpay({
   key_secret: process.env.RAZORPAY_KEY_SECRET,
 });
 
-const allowedOrigins = [
-  "http://localhost:3000",
-  "http://127.0.0.1:3000",
-];
+const configuredOrigins = (process.env.FRONTEND_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+  .map((origin) => new URL(origin).origin);
+
+if (isProduction && configuredOrigins.length === 0) {
+  throw new Error("FRONTEND_ORIGINS must be set in production.");
+}
+
+const allowedOrigins = new Set([
+  ...(isProduction
+    ? []
+    : ["http://localhost:3000", "http://127.0.0.1:3000"]),
+  ...configuredOrigins,
+]);
+
+const allowFrontendOrigin = (origin, callback) => {
+  if (!origin || allowedOrigins.has(origin)) {
+    callback(null, true);
+  } else {
+    callback(new Error("Not allowed by CORS"));
+  }
+};
 
 const app = express();
 app.use(
   cors({
-    origin: function (origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
+    origin: allowFrontendOrigin,
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
@@ -70,13 +87,7 @@ app.use(express.static(__dirname));
 const server = http.createServer(app);
 const io = socketio(server, {
   cors: {
-    origin: function (origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
+    origin: allowFrontendOrigin,
     methods: ["GET", "POST"],
     credentials: true,
   },
@@ -387,25 +398,15 @@ io.on("connection", (socket) => {
 });
 
 // --- Database & Schema ---
-mongoose
-  .connect(
-    process.env.MONGO_URI ||
-      process.env.MONGODB_URI ||
-      process.env.MONGODB_URL ||
-      "mongodb://127.0.0.1:27017/skillbridge",
-    {
-      serverSelectionTimeoutMS: 15000,
-      connectTimeoutMS: 15000,
-      socketTimeoutMS: 45000,
-    },
-  )
-  .then(() => console.log("✅ Connected to MongoDB"))
-  .catch((err) => {
-    console.error("❌ MongoDB Connection Error:", err);
-    console.error(
-      "➡️ Set MONGO_URI / MONGODB_URI in your Render environment and whitelist Render's IPs in MongoDB Atlas.",
-    );
-  });
+const mongoUri =
+  process.env.MONGO_URI ||
+  process.env.MONGODB_URI ||
+  process.env.MONGODB_URL ||
+  (isProduction ? "" : "mongodb://127.0.0.1:27017/skillbridge");
+
+if (!mongoUri) {
+  throw new Error("MONGO_URI must be set in production.");
+}
 
 const userSchema = new mongoose.Schema({
   name: {
@@ -1183,7 +1184,33 @@ app.get("/api/reviews/mentor/:mentorId", async (req, res) => {
   }
 });
 
+app.get("/health", (_req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  res.status(connected ? 200 : 503).json({
+    status: connected ? "ok" : "database_unavailable",
+  });
+});
+
 const PORT = Number(process.env.PORT) || 3000;
-server.listen(PORT, "0.0.0.0", () =>
-  console.log(`Skill-Bridge is running locally at http://localhost:${PORT}`),
-);
+
+async function startServer() {
+  try {
+    await mongoose.connect(mongoUri, {
+      serverSelectionTimeoutMS: 15000,
+      connectTimeoutMS: 15000,
+      socketTimeoutMS: 45000,
+    });
+    console.log("✅ Connected to MongoDB");
+    server.listen(PORT, "0.0.0.0", () =>
+      console.log(`Skill-Bridge API listening on port ${PORT}`),
+    );
+  } catch (error) {
+    console.error("❌ MongoDB Connection Error:", error);
+    console.error(
+      "➡️ Set MONGO_URI in the Render environment and ensure the database allows Render connections.",
+    );
+    process.exit(1);
+  }
+}
+
+startServer();

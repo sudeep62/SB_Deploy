@@ -49,7 +49,9 @@ if (remoteUserLabel) {
   remoteUserLabel.textContent = userRole === "Student" ? "Mentor" : "Student";
 }
 
-const socket = window.socket || io({ auth: { token: localStorage.getItem("token") } });
+const socket =
+  window.socket ||
+  window.createAppSocket({ auth: { token: localStorage.getItem("token") } });
 
 function ensurePeerConnection() {
   if (peerConnection) return peerConnection;
@@ -721,7 +723,7 @@ if (videoReviewForm) {
 
     try {
       const token = localStorage.getItem("token");
-      const res = await fetch("/api/reviews", {
+      const res = await apiFetch("/api/reviews", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

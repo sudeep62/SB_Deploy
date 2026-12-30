@@ -100,7 +100,7 @@ document.getElementById('signup-form').addEventListener('submit', async function
 
     // API Call
     try {
-        const response = await fetch('/api/signup', {
+        const response = await apiFetch('/api/signup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

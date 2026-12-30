@@ -4,7 +4,8 @@ const callUser = JSON.parse(localStorage.getItem('currentUser'));
 
 if (callToken && callUser) {
     // Only initialize socket if not already initialized
-    const callSocket = window.socket || io({ auth: { token: callToken } });
+    const callSocket =
+        window.socket || window.createAppSocket({ auth: { token: callToken } });
     
     if (!window.socket) {
         window.socket = callSocket;
@@ -13,7 +14,7 @@ if (callToken && callUser) {
     // --- Unread Message Badge Logic ---
     async function updateUnreadBadge() {
         try {
-            const response = await fetch('/api/chat/unread-count', {
+            const response = await apiFetch('/api/chat/unread-count', {
                 headers: { 'Authorization': `Bearer ${callToken}` }
             });
             if (response.ok) {
