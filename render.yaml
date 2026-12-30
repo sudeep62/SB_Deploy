@@ -9,7 +9,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: FRONTEND_ORIGINS
-        value: https://sbdeployment.vercel.app,https://sbdeployment-8hdd0tqb4-skill-bridge-frontend.vercel.app
+        value: https://sb-deploy-sccx-1yk9yt6qh-skill-bridge-frontend.vercel.app
       - key: MONGO_URI
         sync: false
       - key: JWT_SECRET
