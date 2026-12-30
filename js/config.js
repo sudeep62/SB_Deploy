@@ -1,5 +1,5 @@
 window.APP_CONFIG = Object.freeze({
-  apiBaseUrl: "",
+  apiBaseUrl: "https://sb-deploy-sccx-1yk9yt6qh-skill-bridge-frontend.vercel.app/",
 });
 
 const apiOrigin = new URL(
