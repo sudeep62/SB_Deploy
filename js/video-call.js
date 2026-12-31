@@ -122,6 +122,36 @@ async function flushPendingIceCandidates() {
   }
 }
 
+function syncMediaButtons(stream) {
+  if (!stream) return;
+  const audioTrack = stream.getAudioTracks()[0];
+  if (audioTrack && muteAudioBtn) {
+    const isMuted = !audioTrack.enabled || audioTrack._isFallback === true;
+    muteAudioBtn.classList.toggle("muted", !audioTrack.enabled);
+    const icon = muteAudioBtn.querySelector("i");
+    if (icon) {
+      icon.className = isMuted ? "fas fa-microphone-slash" : "fas fa-microphone";
+    }
+    muteAudioBtn.setAttribute(
+      "aria-label",
+      !audioTrack.enabled ? "Unmute Audio" : "Toggle Mute",
+    );
+  }
+  const videoTrack = stream.getVideoTracks()[0];
+  if (videoTrack && toggleVideoBtn) {
+    const isOff = !videoTrack.enabled || videoTrack._isFallback === true;
+    toggleVideoBtn.classList.toggle("muted", !videoTrack.enabled);
+    const icon = toggleVideoBtn.querySelector("i");
+    if (icon) {
+      icon.className = isOff ? "fas fa-video-slash" : "fas fa-video";
+    }
+    toggleVideoBtn.setAttribute(
+      "aria-label",
+      !videoTrack.enabled ? "Turn Video On" : "Toggle Video",
+    );
+  }
+}
+
 async function ensureLocalStream() {
   if (localStream) return localStream;
   if (!localStreamPromise) {
@@ -129,6 +159,8 @@ async function ensureLocalStream() {
       .then((stream) => {
         localStream = stream;
         localVideo.srcObject = stream;
+        localVideo.play().catch(() => {});
+        syncMediaButtons(stream);
         return stream;
       })
       .finally(() => {
@@ -155,7 +187,28 @@ async function addLocalTracks() {
 }
 
 // --- START: Mock Media Stream Fallback ---
-function createFallbackVideoTrack(label = "Camera Offline") {
+function describeMediaError(err) {
+  if (!err) return "";
+  switch (err.name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+      return "Permission Denied";
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return "No Camera Found";
+    case "NotReadableError":
+    case "TrackStartError":
+      return "Camera In Use";
+    case "OverconstrainedError":
+      return "Unsupported Camera";
+    case "SecurityError":
+      return "Blocked (HTTPS Required)";
+    default:
+      return err.name || "";
+  }
+}
+
+function createFallbackVideoTrack(label = "Camera Offline", detail = "") {
   const canvas = document.createElement("canvas");
   canvas.width = 640;
   canvas.height = 480;
@@ -174,25 +227,32 @@ function createFallbackVideoTrack(label = "Camera Offline") {
     const pulse = 10 + Math.sin(angle) * 3;
 
     ctx.beginPath();
-    ctx.arc(320, 240, 50 + pulse, 0, Math.PI * 2);
+    ctx.arc(320, 220, 50 + pulse, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(320, 240, 40, 0, Math.PI * 2);
+    ctx.arc(320, 220, 40, 0, Math.PI * 2);
     ctx.fillStyle = "#ffffff";
     ctx.fill();
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 20px sans-serif";
+    ctx.font = "bold 24px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(label, 320, 320);
+    ctx.fillText(label, 320, 315);
+
+    if (detail) {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.font = "18px sans-serif";
+      ctx.fillText(detail, 320, 350);
+    }
   }, 50);
 
   fallbackCanvasIntervals.push(intervalId);
   const videoStream = canvas.captureStream(30);
   const videoTrack = videoStream.getVideoTracks()[0];
   if (videoTrack) {
+    videoTrack._isFallback = true;
     const origStop = videoTrack.stop.bind(videoTrack);
     videoTrack.stop = () => {
       clearInterval(intervalId);
@@ -215,6 +275,7 @@ function createSilentAudioTrack() {
     osc.start();
     const track = dst.stream.getAudioTracks()[0] || null;
     if (track) {
+      track._isFallback = true;
       const origStop = track.stop.bind(track);
       track.stop = () => {
         ctxAudio.close().catch(() => {});
@@ -228,10 +289,10 @@ function createSilentAudioTrack() {
   }
 }
 
-function getMockUserMedia() {
-  console.log("Generating mock media stream fallback...");
+function getMockUserMedia(detail = "") {
+  console.log("Generating mock media stream fallback...", detail);
   const tracks = [];
-  const videoTrack = createFallbackVideoTrack("Camera Offline");
+  const videoTrack = createFallbackVideoTrack("Camera Offline", detail);
   const audioTrack = createSilentAudioTrack();
   if (videoTrack) tracks.push(videoTrack);
   if (audioTrack) tracks.push(audioTrack);
@@ -242,13 +303,27 @@ function getMockUserMedia() {
 async function acquireLocalMedia() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     console.warn("mediaDevices.getUserMedia unavailable, using fallback stream.");
-    return getMockUserMedia();
+    return getMockUserMedia("Browser blocked media API");
   }
 
-  // 1. Try both camera and microphone
+  let lastErr = null;
+
+  // 1a. Try camera (prefer front camera on mobile) + mic with echo cancellation
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user" },
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+  } catch (err) {
+    lastErr = err;
+    console.warn("Preferred camera + mic request failed, retrying generic:", err);
+  }
+
+  // 1b. Retry generic constraints (some devices reject facingMode/audio options)
   try {
     return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
   } catch (err) {
+    lastErr = err;
     console.warn("Camera + mic request failed, trying audio-only:", err);
   }
 
@@ -256,7 +331,11 @@ async function acquireLocalMedia() {
   try {
     const audioStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
     const tracks = [...audioStream.getAudioTracks()];
-    const fallbackVideo = createFallbackVideoTrack("Camera Offline");
+    const detail = describeMediaError(lastErr);
+    const fallbackVideo = createFallbackVideoTrack(
+      "Camera Offline",
+      detail ? `${detail} • Mic On` : "Mic On",
+    );
     if (fallbackVideo) tracks.push(fallbackVideo);
     return new MediaStream(tracks);
   } catch (err) {
@@ -271,11 +350,13 @@ async function acquireLocalMedia() {
     if (fallbackAudio) tracks.push(fallbackAudio);
     return new MediaStream(tracks);
   } catch (err) {
+    lastErr = err;
     console.warn("Video-only request failed, falling back to full mock stream:", err);
   }
 
-  // 4. Last resort: mock canvas + silent audio
-  return getMockUserMedia();
+  // 4. Last resort: mock canvas + silent audio with visible error reason
+  const detail = describeMediaError(lastErr);
+  return getMockUserMedia(detail ? `${detail} • Mic Off` : "Mic Off");
 }
 // --- END: Mock Media Stream Fallback ---
 if (!window.socket) {
@@ -408,11 +489,11 @@ sideChatForm.addEventListener("submit", async (e) => {
 
 // Screen share control
 // Screen share control logic
-function createMixedAudioTrack(micTrack, screenAudioTrack) {
+async function createMixedAudioTrack(micTrack, screenAudioTrack) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   const audioCtx = new AudioCtx();
   if (audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
+    await audioCtx.resume().catch(() => {});
   }
   const destination = audioCtx.createMediaStreamDestination();
   if (micTrack && micTrack.readyState === "live") {
@@ -434,15 +515,31 @@ screenShareBtn.addEventListener("click", async () => {
 
   try {
     if (!screenStream) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        alert("Screen sharing is not supported on this browser/device.");
+        return;
+      }
       if (!peerConnection) {
         alert("Please start and connect the call before sharing your screen.");
         return;
       }
 
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true,
-      });
+      let displayStream;
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true,
+        });
+      } catch (err) {
+        if (err.name === "NotAllowedError" || err.name === "AbortError") {
+          throw err;
+        }
+        console.warn("Screen share with audio failed, retrying video-only:", err);
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+      }
       const screenTrack = displayStream.getVideoTracks()[0];
       const screenAudioTrack = displayStream.getAudioTracks()[0] || null;
       const videoSender = peerConnection
@@ -469,7 +566,7 @@ screenShareBtn.addEventListener("click", async () => {
         if (audioSender) {
           try {
             const micTrack = localStream?.getAudioTracks()[0] || null;
-            const { audioCtx, mixedTrack } = createMixedAudioTrack(
+            const { audioCtx, mixedTrack } = await createMixedAudioTrack(
               micTrack,
               screenAudioTrack,
             );
@@ -501,6 +598,9 @@ screenShareBtn.addEventListener("click", async () => {
     }
   } catch (err) {
     console.error("Screen share error:", err);
+    if (err.name !== "NotAllowedError" && err.name !== "AbortError") {
+      alert("Screen sharing failed: " + (err.message || err.name));
+    }
   }
 });
 
