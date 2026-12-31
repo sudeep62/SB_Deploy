@@ -56,7 +56,7 @@ if (isProduction && configuredOrigins.length === 0) {
 
 const allowedOrigins = new Set([
   ...(isProduction
-    ? ["https://sb-deploy-gk9ai78a8-skill-bridge-frontend.vercel.app"]
+    ? ["sb-deploy-40nuft3xb-skill-bridge-frontend.vercel.app"]
     : ["http://localhost:3000", "http://127.0.0.1:3000"]),
   ...configuredOrigins,
 ]);
