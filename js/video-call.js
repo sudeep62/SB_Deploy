@@ -29,9 +29,18 @@ let peerConnection = null;
 let timerInterval;
 let seconds = 0;
 let screenStream = null; // State for screen share stream
+let screenAudioContext = null; // AudioContext for mixing mic + screen audio
 let localStreamPromise = null;
 let callHasEnded = false;
-const config = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+let pendingIceCandidates = [];
+let fallbackCanvasIntervals = [];
+const config = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+  ],
+};
 
 // User Role Definition: Check localStorage to set the sender role dynamically
 const currentUser = JSON.parse(localStorage.getItem("currentUser"));
@@ -61,15 +70,36 @@ function ensurePeerConnection() {
     if (peerConnection.connectionState === "connected") {
       startTimer();
     }
-    if (peerConnection.connectionState === "disconnected") {
+    if (
+      peerConnection.connectionState === "failed" ||
+      peerConnection.connectionState === "closed"
+    ) {
       remoteVideo.srcObject = null;
     }
   };
   peerConnection.ontrack = (event) => {
-    if (event.streams[0]) {
-      remoteVideo.srcObject = event.streams[0];
-      remoteVideo.onloadedmetadata = () => remoteVideo.play();
+    if (event.streams && event.streams[0]) {
+      if (remoteVideo.srcObject !== event.streams[0]) {
+        remoteVideo.srcObject = event.streams[0];
+      }
+    } else {
+      const stream =
+        remoteVideo.srcObject instanceof MediaStream
+          ? remoteVideo.srcObject
+          : new MediaStream();
+      if (!stream.getTracks().includes(event.track)) {
+        stream.addTrack(event.track);
+      }
+      remoteVideo.srcObject = stream;
     }
+    remoteVideo.onloadedmetadata = () => {
+      remoteVideo.play().catch((err) => {
+        console.warn("Remote video playback blocked:", err);
+      });
+    };
+    remoteVideo.play().catch((err) => {
+      console.warn("Remote video autoplay deferred:", err);
+    });
   };
   peerConnection.onicecandidate = (event) => {
     if (event.candidate) {
@@ -79,15 +109,23 @@ function ensurePeerConnection() {
   return peerConnection;
 }
 
+async function flushPendingIceCandidates() {
+  if (!peerConnection?.remoteDescription) return;
+  const candidates = pendingIceCandidates;
+  pendingIceCandidates = [];
+  for (const candidate of candidates) {
+    try {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (err) {
+      console.error("Queued ICE candidate error:", err);
+    }
+  }
+}
+
 async function ensureLocalStream() {
   if (localStream) return localStream;
   if (!localStreamPromise) {
-    localStreamPromise = navigator.mediaDevices
-      .getUserMedia({ video: true, audio: true })
-      .catch((err) => {
-        console.warn("Hardware media error, fallback to mock:", err);
-        return getMockUserMedia();
-      })
+    localStreamPromise = acquireLocalMedia()
       .then((stream) => {
         localStream = stream;
         localVideo.srcObject = stream;
@@ -105,7 +143,11 @@ async function addLocalTracks() {
   const connection = ensurePeerConnection();
   const senders = connection.getSenders();
   stream.getTracks().forEach((track) => {
-    if (!senders.some((sender) => sender.track === track)) {
+    if (
+      !senders.some(
+        (sender) => sender.track === track || sender.track?.kind === track.kind,
+      )
+    ) {
       connection.addTrack(track, stream);
     }
   });
@@ -113,61 +155,127 @@ async function addLocalTracks() {
 }
 
 // --- START: Mock Media Stream Fallback ---
-function getMockUserMedia() {
-  console.log("Generating mock media stream fallback...");
+function createFallbackVideoTrack(label = "Camera Offline") {
   const canvas = document.createElement("canvas");
   canvas.width = 640;
   canvas.height = 480;
   const ctx = canvas.getContext("2d");
-  
+
   let angle = 0;
-  setInterval(() => {
+  const intervalId = setInterval(() => {
     if (!ctx) return;
     const gradient = ctx.createLinearGradient(0, 0, 640, 480);
     gradient.addColorStop(0, "#1e3c72");
     gradient.addColorStop(1, "#2a5298");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 640, 480);
-    
+
     angle += 0.05;
     const pulse = 10 + Math.sin(angle) * 3;
-    
+
     ctx.beginPath();
     ctx.arc(320, 240, 50 + pulse, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
     ctx.fill();
-    
+
     ctx.beginPath();
     ctx.arc(320, 240, 40, 0, Math.PI * 2);
     ctx.fillStyle = "#ffffff";
     ctx.fill();
-    
+
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 20px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Camera Offline", 320, 320);
+    ctx.fillText(label, 320, 320);
   }, 50);
 
+  fallbackCanvasIntervals.push(intervalId);
   const videoStream = canvas.captureStream(30);
   const videoTrack = videoStream.getVideoTracks()[0];
+  if (videoTrack) {
+    const origStop = videoTrack.stop.bind(videoTrack);
+    videoTrack.stop = () => {
+      clearInterval(intervalId);
+      origStop();
+    };
+  }
+  return videoTrack || null;
+}
 
-  let audioTrack = null;
+function createSilentAudioTrack() {
   try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    const ctxAudio = new AudioContext();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctxAudio = new AudioCtx();
     const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    gain.gain.value = 0;
     const dst = ctxAudio.createMediaStreamDestination();
-    osc.connect(dst);
-    audioTrack = dst.stream.getAudioTracks()[0];
+    osc.connect(gain);
+    gain.connect(dst);
+    osc.start();
+    const track = dst.stream.getAudioTracks()[0] || null;
+    if (track) {
+      const origStop = track.stop.bind(track);
+      track.stop = () => {
+        ctxAudio.close().catch(() => {});
+        origStop();
+      };
+    }
+    return track;
   } catch (e) {
     console.error("Audio fallback error:", e);
+    return null;
   }
+}
 
+function getMockUserMedia() {
+  console.log("Generating mock media stream fallback...");
   const tracks = [];
+  const videoTrack = createFallbackVideoTrack("Camera Offline");
+  const audioTrack = createSilentAudioTrack();
   if (videoTrack) tracks.push(videoTrack);
   if (audioTrack) tracks.push(audioTrack);
-  
+
   return new MediaStream(tracks);
+}
+
+async function acquireLocalMedia() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    console.warn("mediaDevices.getUserMedia unavailable, using fallback stream.");
+    return getMockUserMedia();
+  }
+
+  // 1. Try both camera and microphone
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  } catch (err) {
+    console.warn("Camera + mic request failed, trying audio-only:", err);
+  }
+
+  // 2. Try microphone only (keeps voice working if camera is busy/missing/denied)
+  try {
+    const audioStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+    const tracks = [...audioStream.getAudioTracks()];
+    const fallbackVideo = createFallbackVideoTrack("Camera Offline");
+    if (fallbackVideo) tracks.push(fallbackVideo);
+    return new MediaStream(tracks);
+  } catch (err) {
+    console.warn("Audio-only request failed, trying video-only:", err);
+  }
+
+  // 3. Try camera only (keeps video working if mic is busy/missing/denied)
+  try {
+    const videoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    const tracks = [...videoStream.getVideoTracks()];
+    const fallbackAudio = createSilentAudioTrack();
+    if (fallbackAudio) tracks.push(fallbackAudio);
+    return new MediaStream(tracks);
+  } catch (err) {
+    console.warn("Video-only request failed, falling back to full mock stream:", err);
+  }
+
+  // 4. Last resort: mock canvas + silent audio
+  return getMockUserMedia();
 }
 // --- END: Mock Media Stream Fallback ---
 if (!window.socket) {
@@ -211,17 +319,39 @@ function formatTime(date) {
 
 fileBtn.addEventListener("click", () => sideFileInput.click());
 
-// If redirected via Accept Call, automatically accept and wait for offer
+function joinCallRoom() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    socket.emit("joinRoom", roomId, (response) => {
+      done(response || { ok: true });
+    });
+    // Fallback in case the server does not send an acknowledgement
+    setTimeout(() => done({ ok: true }), 4000);
+  });
+}
+
+const joinRoomPromise = joinCallRoom();
+
+// If redirected via Accept Call, join room FIRST, then accept and prepare media
 const autoJoin = urlParams.get("autoJoin");
 if (autoJoin === "true" && currentUser) {
-  socket.emit("callResponse", {
-    callerId: urlParams.get("callerId"),
-    accepted: true,
-    roomId,
-  });
-
-  addLocalTracks().catch((err) => {
-    console.error("Failed to initialize incoming call media:", err);
+  joinRoomPromise.then(async (result) => {
+    if (result && result.ok === false) return;
+    try {
+      await addLocalTracks();
+    } catch (err) {
+      console.error("Failed to initialize incoming call media:", err);
+    }
+    socket.emit("callResponse", {
+      callerId: urlParams.get("callerId"),
+      accepted: true,
+      roomId,
+    });
   });
 }
 
@@ -278,22 +408,50 @@ sideChatForm.addEventListener("submit", async (e) => {
 
 // Screen share control
 // Screen share control logic
+function createMixedAudioTrack(micTrack, screenAudioTrack) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+  const destination = audioCtx.createMediaStreamDestination();
+  if (micTrack && micTrack.readyState === "live") {
+    const micSource = audioCtx.createMediaStreamSource(new MediaStream([micTrack]));
+    micSource.connect(destination);
+  }
+  if (screenAudioTrack && screenAudioTrack.readyState === "live") {
+    const screenSource = audioCtx.createMediaStreamSource(
+      new MediaStream([screenAudioTrack]),
+    );
+    screenSource.connect(destination);
+  }
+  return { audioCtx, mixedTrack: destination.stream.getAudioTracks()[0] || null };
+}
+
 screenShareBtn.addEventListener("click", async () => {
   // Safe way to get icon
   const icon = screenShareBtn?.querySelector("i");
 
   try {
     if (!screenStream) {
+      if (!peerConnection) {
+        alert("Please start and connect the call before sharing your screen.");
+        return;
+      }
+
       const displayStream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
+        audio: true,
       });
       const screenTrack = displayStream.getVideoTracks()[0];
+      const screenAudioTrack = displayStream.getAudioTracks()[0] || null;
       const videoSender = peerConnection
-        ?.getSenders()
+        .getSenders()
         .find((sender) => sender.track?.kind === "video");
       if (!screenTrack || !videoSender) {
         displayStream.getTracks().forEach((track) => track.stop());
-        throw new Error("The video connection is not ready for screen sharing.");
+        alert("The video connection is not ready for screen sharing.");
+        return;
       }
 
       try {
@@ -302,6 +460,31 @@ screenShareBtn.addEventListener("click", async () => {
         displayStream.getTracks().forEach((track) => track.stop());
         throw err;
       }
+
+      // Mix microphone audio + screen share audio into the existing audio sender
+      if (screenAudioTrack) {
+        const audioSender = peerConnection
+          .getSenders()
+          .find((sender) => sender.track?.kind === "audio");
+        if (audioSender) {
+          try {
+            const micTrack = localStream?.getAudioTracks()[0] || null;
+            const { audioCtx, mixedTrack } = createMixedAudioTrack(
+              micTrack,
+              screenAudioTrack,
+            );
+            if (mixedTrack) {
+              await audioSender.replaceTrack(mixedTrack);
+              screenAudioContext = audioCtx;
+            } else {
+              audioCtx.close().catch(() => {});
+            }
+          } catch (audioErr) {
+            console.warn("Could not mix screen share audio:", audioErr);
+          }
+        }
+      }
+
       screenStream = displayStream;
       localVideo.srcObject = displayStream;
 
@@ -329,15 +512,31 @@ async function stopScreenShare() {
 
   if (peerConnection && localStream) {
     const videoTrack = localStream.getVideoTracks()[0];
-    const sender = peerConnection
+    const videoSender = peerConnection
       .getSenders()
       .find((candidate) => candidate.track?.kind === "video");
-    if (sender && videoTrack) await sender.replaceTrack(videoTrack);
+    if (videoSender && videoTrack) await videoSender.replaceTrack(videoTrack);
+
+    if (screenAudioContext) {
+      const audioTrack = localStream.getAudioTracks()[0];
+      const audioSender = peerConnection
+        .getSenders()
+        .find((candidate) => candidate.track?.kind === "audio");
+      if (audioSender && audioTrack) {
+        await audioSender.replaceTrack(audioTrack);
+      }
+      screenAudioContext.close().catch(() => {});
+      screenAudioContext = null;
+    }
+
     localVideo.srcObject = localStream;
+  } else if (screenAudioContext) {
+    screenAudioContext.close().catch(() => {});
+    screenAudioContext = null;
   }
   activeScreenStream.getTracks().forEach((track) => track.stop());
 
-  // UI Reset[cite: 3]
+  // UI Reset
   const icon = screenShareBtn?.querySelector("i");
   if (icon) icon.className = "fas fa-desktop";
   screenShareBtn.classList.remove("sharing");
@@ -345,6 +544,11 @@ async function stopScreenShare() {
 // Video call control
 startCallBtn.addEventListener("click", async () => {
   startCallBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+  const result = await joinRoomPromise;
+  if (result && result.ok === false) {
+    startCallBtn.innerHTML = '<i class="fas fa-phone"></i>';
+    return;
+  }
   socket.emit("initiateCall", {
     roomId,
     receiverId: urlParams.get("receiverId") || null
@@ -377,10 +581,11 @@ function startTimer() {
   }, 1000);
 }
 
-// console.log("Joining Room:", roomId);
-socket.emit("joinRoom", roomId);
 if (urlParams.get("autoStart") === "true") {
-  startCallBtn.click();
+  joinRoomPromise.then((result) => {
+    if (result && result.ok === false) return;
+    startCallBtn.click();
+  });
 }
 
 async function startWebRTC() {
@@ -406,6 +611,7 @@ endCallBtn.addEventListener("click", () => {
 muteAudioBtn.addEventListener("click", () => {
   if (!localStream) return;
   const audioTrack = localStream.getAudioTracks()[0];
+  if (!audioTrack) return;
   audioTrack.enabled = !audioTrack.enabled;
 
   // UI Update
@@ -424,6 +630,7 @@ muteAudioBtn.addEventListener("click", () => {
 toggleVideoBtn.addEventListener("click", () => {
   if (!localStream) return;
   const videoTrack = localStream.getVideoTracks()[0];
+  if (!videoTrack) return;
   videoTrack.enabled = !videoTrack.enabled;
 
   // UI Update
@@ -444,6 +651,7 @@ socket.on("videoOffer", async ({ offer }) => {
     await addLocalTracks();
 
     await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+    await flushPendingIceCandidates();
 
     const answer = await peerConnection.createAnswer();
 
@@ -459,13 +667,22 @@ socket.on("videoOffer", async ({ offer }) => {
 });
 
 socket.on("videoAnswer", async ({ answer }) => {
-  await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+  try {
+    if (!peerConnection) return;
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+    await flushPendingIceCandidates();
+  } catch (err) {
+    console.error("Error handling video answer:", err);
+  }
 });
 
 socket.on("iceCandidate", async ({ candidate }) => {
+  if (!candidate) return;
   try {
     if (peerConnection?.remoteDescription) {
       await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    } else {
+      pendingIceCandidates.push(candidate);
     }
   } catch (err) {
     console.error("ICE candidate error:", err);
@@ -560,6 +777,13 @@ function isValidObjectId(id) {
 function handleCallEnd(sessionCompleted = false) {
   if (callHasEnded) return;
   callHasEnded = true;
+  pendingIceCandidates = [];
+  fallbackCanvasIntervals.forEach((id) => clearInterval(id));
+  fallbackCanvasIntervals = [];
+  if (screenAudioContext) {
+    screenAudioContext.close().catch(() => {});
+    screenAudioContext = null;
+  }
   if (peerConnection) {
     peerConnection.close();
     peerConnection = null;

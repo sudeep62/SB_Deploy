@@ -115,14 +115,25 @@ io.on("connection", (socket) => {
   onlineUsers.set(userId, userSockets);
   io.emit("userOnline", userId);
 
-  socket.on("joinRoom", async (room) => {
-    const user = await mongoose.model("User").findById(socket.user.id).select("name");
-    const isDirect = typeof room === "string" && room.startsWith("direct_") && room.split("_").slice(1).includes(socket.user.id);
-    const booking = mongoose.Types.ObjectId.isValid(room) ? await mongoose.model("Booking").findById(room) : null;
-    const isSessionParticipant = booking && (booking.studentId.toString() === socket.user.id || booking.mentorName === user?.name);
-    if (!isDirect && !isSessionParticipant) return socket.emit("callFailed", { reason: "You are not allowed in this call." });
-    socket.join(room);
-    socket.currentRoom = room;
+  socket.on("joinRoom", async (room, ack) => {
+    try {
+      const user = await mongoose.model("User").findById(socket.user.id).select("name");
+      const isDirect = typeof room === "string" && room.startsWith("direct_") && room.split("_").slice(1).includes(socket.user.id);
+      const booking = mongoose.Types.ObjectId.isValid(room) ? await mongoose.model("Booking").findById(room) : null;
+      const isSessionParticipant = booking && (booking.studentId.toString() === socket.user.id || booking.mentorName === user?.name);
+      if (!isDirect && !isSessionParticipant) {
+        socket.emit("callFailed", { reason: "You are not allowed in this call." });
+        if (typeof ack === "function") ack({ ok: false, reason: "You are not allowed in this call." });
+        return;
+      }
+      socket.join(room);
+      socket.currentRoom = room;
+      if (typeof ack === "function") ack({ ok: true });
+    } catch (err) {
+      console.error("Error joining room:", err);
+      socket.emit("callFailed", { reason: "Failed to join call room." });
+      if (typeof ack === "function") ack({ ok: false, reason: "Failed to join call room." });
+    }
   });
 
   // 1. Relay the Video Offer to the other person in the room
