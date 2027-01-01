@@ -297,14 +297,14 @@
   }
 
   .chat-sidebar {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(85vw, 20rem);
+    position: fixed;
+    inset: 0;
+    width: 100vw;
     min-width: 0;
-    height: 100%;
-    transform: translateX(-105%);
+    height: 100vh;
+    height: 100dvh;
+    z-index: 1001;
+    transform: translateX(-100%);
     transition: transform 0.3s ease;
   }
 
