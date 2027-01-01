@@ -1085,9 +1085,9 @@ if (videoReviewForm) {
   }
 }
 
-// ===============================
+
 // IMAGE PREVIEW LOGIC
-// ===============================
+
 sideChatMessages.addEventListener("click", (e) => {
   if (e.target.classList.contains("chat-image")) {
     modalImage.src = e.target.src;

@@ -184,7 +184,7 @@ io.on("connection", (socket) => {
             const Message = mongoose.model("Message");
             const callMsg = await Message.findById(activeCall.messageId);
             if (callMsg) {
-              callMsg.text = "❌ Missed call";
+              callMsg.text = " Missed call";
               await callMsg.save();
               io.to(activeCall.callerId).emit("receivePrivateMessage", callMsg.toObject());
               io.to(activeCall.receiverId).emit("receivePrivateMessage", callMsg.toObject());
@@ -281,7 +281,7 @@ io.on("connection", (socket) => {
       const callMsg = new Message({
         senderId: callerId,
         receiverId: targetReceiverId,
-        text: "📹 Video Call",
+        text: " Video Call",
         msgType: "call_event",
         status: "sent"
       });
@@ -303,7 +303,7 @@ io.on("connection", (socket) => {
         io.to(targetReceiverId).emit("receivePrivateMessage", callMsg.toObject());
         io.to(callerId).emit("receivePrivateMessage", callMsg.toObject());
       } else {
-        callMsg.text = "❌ Missed call";
+        callMsg.text = " Missed call";
         await callMsg.save();
         activeCalls.delete(roomId);
         socket.emit("callFailed", {
@@ -325,12 +325,12 @@ io.on("connection", (socket) => {
         if (accepted) {
           activeCall.status = "accepted";
           
-          // Create "📞 Joined video call" message from receiver to caller
+          // Create " Joined video call" message from receiver to caller
           const Message = mongoose.model("Message");
           const joinMsg = new Message({
             senderId: activeCall.receiverId,
             receiverId: activeCall.callerId,
-            text: "📞 Joined video call",
+            text: " Joined video call",
             msgType: "call_event",
             status: "sent"
           });
@@ -344,7 +344,7 @@ io.on("connection", (socket) => {
           const Message = mongoose.model("Message");
           const callMsg = await Message.findById(activeCall.messageId);
           if (callMsg) {
-            callMsg.text = "❌ Missed call";
+            callMsg.text = " Missed call";
             await callMsg.save();
             io.to(activeCall.callerId).emit("receivePrivateMessage", callMsg.toObject());
             io.to(activeCall.receiverId).emit("receivePrivateMessage", callMsg.toObject());
@@ -370,7 +370,7 @@ io.on("connection", (socket) => {
           const Message = mongoose.model("Message");
           const callMsg = await Message.findById(activeCall.messageId);
           if (callMsg) {
-            callMsg.text = "❌ Missed call";
+            callMsg.text = " Missed call";
             await callMsg.save();
             io.to(activeCall.callerId).emit("receivePrivateMessage", callMsg.toObject());
             io.to(activeCall.receiverId).emit("receivePrivateMessage", callMsg.toObject());
@@ -383,7 +383,7 @@ io.on("connection", (socket) => {
           const endMsg = await new Message({
             senderId: socket.user.id,
             receiverId: activeCall.callerId === socket.user.id ? activeCall.receiverId : activeCall.callerId,
-            text: "📴 Video call ended",
+            text: " Video call ended",
             msgType: "call_event",
             status: "sent"
           }).save();
@@ -1218,7 +1218,7 @@ async function startServer() {
   } catch (error) {
     console.error("❌ MongoDB Connection Error:", error);
     console.error(
-      "➡️ Set MONGO_URI in the Render environment and ensure the database allows Render connections.",
+      " Set MONGO_URI in the Render environment and ensure the database allows Render connections.",
     );
     process.exit(1);
   }
