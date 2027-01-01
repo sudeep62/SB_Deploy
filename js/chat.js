@@ -1,3 +1,15 @@
+const chatSidebar = document.querySelector(".chat-sidebar");
+const openSidebarBtn = document.querySelector(".open-sidebar");
+const closeSidebarBtn = document.querySelector(".close-sidebar");
+
+openSidebarBtn.addEventListener("click", () => {
+  chatSidebar.classList.add("open");
+});
+
+closeSidebarBtn.addEventListener("click", () => {
+  chatSidebar.classList.remove("open");
+});
+
 const token = localStorage.getItem("token");
 const currentUser = JSON.parse(localStorage.getItem("currentUser"));
 
@@ -41,17 +53,6 @@ const fileInput = document.getElementById("file-input");
 const imageModal = document.getElementById("image-modal");
 const modalImage = document.getElementById("modal-image");
 const conversationList = document.querySelector(".conversation-list");
-const chatSidebar = document.querySelector(".chat-sidebar");
-const openSidebarBtn = document.querySelector(".open-sidebar");
-const closeSidebarBtn = document.querySelector(".close-sidebar");
-
-openSidebarBtn.addEventListener("click", () => {
-  chatSidebar.classList.add("open");
-});
-
-closeSidebarBtn.addEventListener("click", () => {
-  chatSidebar.classList.remove("open");
-});
 
 let activePersonId = null;
 let activePersonName = "";
